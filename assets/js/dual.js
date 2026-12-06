@@ -4,7 +4,8 @@
 //   1. opens on the Netherlands map, then lifts the dots onto the folded surface;
 //   2. follows one person along a cross-section as pressure rises;
 //   3. shows the jump from one stable branch to the other;
-//   4. returns everyone to the map, then resets the dots for the next round.
+//   4. traces a hypothetical fall in pressure to the opposite fold;
+//   5. returns everyone to the map, then resets the dots for the next round.
 // The people, their ties and the model are schematic, not data.
 (() => {
   const D = window.NL_DATA;
@@ -94,6 +95,12 @@
   const takeoff = [fold[subject] / A, xLow[subject] / XS, b / BMAX * 2 - 1];
   lowerRoute.push(takeoff);
   const jumpRoute = [takeoff, [takeoff[0], xHigh[subject] / XS, takeoff[2]]];
+
+  // At this same social influence b, the cubic is symmetric: the return
+  // fold has the opposite pressure and state, not the forward threshold.
+  const mirror = ([a, x, z]) => [-a, -x, z];
+  const reverseJump = jumpRoute.map(mirror);
+  const upperRoute = [jumpRoute[1], ...section.filter(([, y]) => y > reverseJump[0][1] && y < jumpRoute[1][1]).reverse(), reverseJump[0]];
 
   // ---------------------------------------------------------------- layout and projection
   const [bx0, by0, bx1, by1] = D.bounds;
@@ -187,7 +194,9 @@
     [0.00, 0.30, "Each dot is a person. Most still eat meat as before."],
     [0.30, 0.53, "Pressure rises. Habits shift along the lower branch."],
     [0.53, 0.72, "At the fold, a small push can tip the norm toward eating less meat."],
-    [0.72, 1.01, "A new normal. Going back takes a far bigger push."],
+    [0.72, 0.82, "What if pressure falls? The new habit holds on the upper branch."],
+    [0.82, 0.92, "Only a lower threshold tips it back. This gap is hysteresis."],
+    [0.92, 1.01, "The same pressure can sustain either habit. History matters."],
   ];
   const wrap = (str, maxW) => {
     const out = []; let line = "";
@@ -201,7 +210,7 @@
 
   const draw = (p, reset = 0, openingAlpha = 1) => {
     const into = ease((p - 0.08) / 0.14); // map → surface
-    const back = ease((p - 0.8) / 0.16);  // surface → map; stay there during reset
+    const back = ease((p - 0.91) / 0.06);  // surface → map; stay there during reset
     const view = into * (1 - back);
     const m = M0 + (M1 - M0) * clamp01((p - 0.3) / 0.48) * (1 - reset);
     // Look into the wide end of the cusp to read its S-shaped profile.
@@ -278,6 +287,9 @@
     }
     pidx.sort((i, j) => SZ[j] - SZ[i]);
 
+    // The return arrows illustrate the cusp, not a second run of the adoption model.
+    const returnView = ease((p - 0.72) / 0.025) * (1 - back);
+    ctx.globalAlpha = 1 - 0.8 * returnView;
     const gs = glow.width / dpr;
     for (const i of pidx) if (adoptAt[i] <= m) ctx.drawImage(glow, SX[i] - gs / 2, SY[i] - gs / 2, gs, gs);
     const r0 = 1.9 * unit, r1 = 2.5 * unit;
@@ -297,6 +309,8 @@
       ctx.beginPath(); ctx.arc(SX[i], SY[i], (3 + 10 * age / 0.03) * unit, 0, Math.PI * 2); ctx.stroke();
     }
 
+    ctx.globalAlpha = 1;
+
     // words: what we are looking at, and the axes while the surface shows
     const fs = Math.round(Math.min(24, Math.max(15, R * 0.075)));
     ctx.textBaseline = "middle"; ctx.lineWidth = Math.round(fs / 3); ctx.strokeStyle = "rgba(10,22,38,.9)";
@@ -310,7 +324,7 @@
     }
     // Trace the highlighted person's slice of the surface, then label the
     // dot rather than a fixed screen location. Fade before the map returns.
-    const guide = ease((p - 0.32) / 0.04) * ease((0.82 - p) / 0.05);
+    const guide = ease((p - 0.32) / 0.04) * ease((0.92 - p) / 0.015);
     if (guide > 0) {
       ctx.save();
       ctx.globalAlpha = guide;
@@ -322,16 +336,29 @@
       } else {
         guideArrow(jumpRoute, 0.1 + 0.9 * ease((m - tipping) / JUMP), "#ffd078");
       }
-      ctx.strokeStyle = "#ffe2aa";
-      const x = SX[subject], y = SY[subject];
-      ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.stroke();
-      const label = m < adoptAt[subject] ? "Pressure builds" : m < adoptAt[subject] + JUMP ? "At the fold" : "New habit";
-      ctx.font = `500 ${fs}px Archivo, Arial, sans-serif`;
-      const width = ctx.measureText(label).width;
-      const tx = Math.min(W - width - 12, x + 24), ty = y - 28;
-      ctx.beginPath(); ctx.moveTo(x + 4, y - 5); ctx.lineTo(tx, ty + fs / 2); ctx.stroke();
-      ctx.fillStyle = "#fff1d2"; ctx.strokeStyle = "#0a1626"; ctx.lineWidth = 4;
-      ctx.strokeText(label, tx, ty); ctx.fillText(label, tx, ty);
+      if (p >= 0.72) {
+        // Leave the forward arrow visible to compare the two jump pressures.
+        guideArrow(upperRoute, ease((p - 0.72) / 0.10), "#a5e5ea");
+        guideArrow(reverseJump, ease((p - 0.82) / 0.04), "#f4afc4");
+        ctx.font = `500 ${fs}px Archivo, Arial, sans-serif`;
+        ctx.lineWidth = 4; ctx.strokeStyle = "#0a1626"; ctx.fillStyle = "#ffd078";
+        proj(...jumpRoute[1], tmp); text("Tips forward", tmp[0], tmp[1] - fs);
+        if (p >= 0.82) {
+          ctx.fillStyle = "#f4afc4";
+          proj(...reverseJump[1], tmp); text("Tips back", tmp[0], tmp[1] + fs);
+        }
+      } else {
+        ctx.strokeStyle = "#ffe2aa";
+        const x = SX[subject], y = SY[subject];
+        ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.stroke();
+        const label = m < adoptAt[subject] ? "Pressure builds" : m < adoptAt[subject] + JUMP ? "At the fold" : "New habit";
+        ctx.font = `500 ${fs}px Archivo, Arial, sans-serif`;
+        const width = ctx.measureText(label).width;
+        const tx = Math.min(W - width - 12, x + 24), ty = y - 28;
+        ctx.beginPath(); ctx.moveTo(x + 4, y - 5); ctx.lineTo(tx, ty + fs / 2); ctx.stroke();
+        ctx.fillStyle = "#fff1d2"; ctx.strokeStyle = "#0a1626"; ctx.lineWidth = 4;
+        ctx.strokeText(label, tx, ty); ctx.fillText(label, tx, ty);
+      }
       ctx.restore();
     }
     // the story, one fragment at a time
@@ -394,7 +421,7 @@
   // ---------------------------------------------------------------- motion
   // The story plays by itself as a loop; the page scrolls normally.
   // [seconds, p at the end of the step]
-  const STEPS = [[3, 0.05], [4, 0.3], [11, 0.8], [3.5, 0.97], [3.5, 0.97]];
+  const STEPS = [[3, 0.05], [4, 0.3], [9, 0.72], [5, 0.82], [4, 0.90], [3.5, 0.97], [3.5, 0.97]];
   const RESET = 1.6;                                   // seconds to turn the map back
   const CYCLE = STEPS.reduce((t, s) => t + s[0], 0) + RESET;
   const OPENING_DELAY = 0.75, OPENING_FADE = 0.5;         // seconds before and during the first caption fade-in
@@ -408,7 +435,7 @@
   };
   let clock = 0, last = 0, visible = false, paused = false, raf = 0;
   const redraw = () => {
-    if (still) { draw(fixed !== null ? fixed : 0.55); return; }
+    if (still) { draw(fixed !== null ? fixed : 0.88); return; }
     const t = clock % CYCLE;
     const s = at(t);
     draw(s.p, s.reset, ease((t - OPENING_DELAY) / OPENING_FADE));
