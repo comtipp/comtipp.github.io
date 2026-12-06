@@ -1,14 +1,10 @@
 // Hero animation: society and the tipping point, flowing into
 // each other. Every dot is one person in a schematic population of the
 // Netherlands (nl-data.js). The hero plays as a loop:
-//   1. shows the people on the map, a few early adopters among them;
-//   2. lifts them off the map onto the cusp surface, x³ − b·x − a = 0. Each
-//      person sits at their own social influence b (people with more contacts
-//      sit deeper) and rides the lower sheet as the pressure a rises;
-//   3. lets each one jump to the upper sheet when they switch. When they switch
-//      comes from the network model (tipping-model.js), so the cascade on the
-//      surface is the same cascade as on the map;
-//   4. returns everyone to the map, now changed.
+//   1. opens on the Netherlands map, then lifts the dots onto the folded surface;
+//   2. follows one person along a cross-section as pressure rises;
+//   3. shows the jump from one stable branch to the other;
+//   4. returns everyone to the map, then resets the dots for the next round.
 // The people, their ties and the model are schematic, not data.
 (() => {
   const D = window.NL_DATA;
@@ -41,6 +37,7 @@
       V.push({ x, b, X: (x * x * x - b * x) / A, Y: x / XS, Z: b / BMAX * 2 - 1 });
     }
   }
+  const frontRim = V.slice(-(NS + 1)).map(({ X, Y, Z }) => [X, Y, Z]);
   const quads = [];
   for (let i = 0; i < NB; i++) for (let j = 0; j < NS; j++) {
     const v = [V[i * (NS + 1) + j], V[(i + 1) * (NS + 1) + j], V[(i + 1) * (NS + 1) + j + 1], V[i * (NS + 1) + j + 1]];
@@ -81,10 +78,27 @@
     out[0] = a / A; out[1] = x / XS; out[2] = b / BMAX * 2 - 1;
   };
 
+  // Follow an actual member of the main cascade, so the callout moves with
+  // the same pressure and adoption time as the highlighted person.
+  const subject = Array.from({ length: n }, (_, i) => i).sort((a, b) => adoptAt[a] - adoptAt[b])[Math.floor(n / 2)];
+  const section = [];
+  const b = pb[subject], xm = xMax(b);
+  for (let k = 0; k <= 80; k++) {
+    const x = xm * (2 * k / 80 - 1);
+    section.push([(x * x * x - b * x) / A, x / XS, b / BMAX * 2 - 1]);
+  }
+
+  // Sample the lower branch in the direction of travel. At the fold the
+  // person jumps at constant pressure, not along the unstable middle sheet.
+  const lowerRoute = section.filter(([, y]) => y * XS < xLow[subject]);
+  const takeoff = [fold[subject] / A, xLow[subject] / XS, b / BMAX * 2 - 1];
+  lowerRoute.push(takeoff);
+  const jumpRoute = [takeoff, [takeoff[0], xHigh[subject] / XS, takeoff[2]]];
+
   // ---------------------------------------------------------------- layout and projection
   const [bx0, by0, bx1, by1] = D.bounds;
   let W = 0, H = 0, dpr = 1, S = 1, OX = 0, OY = 0, R = 1, cx = 0, cy = 0, unit = 1, land = null, glow = null;
-  let yaw = -0.75; const pitch = 0.42;
+  const pitch = -0.20;
   let cyw = 1, syw = 0; const cpt = Math.cos(pitch), spt = Math.sin(pitch);
   const proj = (X, Y, Z, out) => {
     const x1 = X * cyw + Z * syw, z1 = -X * syw + Z * cyw;
@@ -137,6 +151,30 @@
   const SX = new Float32Array(n), SY = new Float32Array(n), SZ = new Float32Array(n);
   const tmp = [0, 0, 0], q3 = [0, 0, 0];
   const line3 = (pts) => { ctx.beginPath(); pts.forEach(([X, Y, Z], k) => { proj(X, Y, Z, tmp); k ? ctx.lineTo(tmp[0], tmp[1]) : ctx.moveTo(tmp[0], tmp[1]); }); };
+  // Draw up to a fractional point along a 3D route. Build the head in
+  // screen pixels so it stays legible when the camera or canvas size changes.
+  const guideArrow = (route, fraction, color) => {
+    if (fraction <= 0) return;
+    const u = clamp01(fraction) * (route.length - 1), end = Math.ceil(u);
+    const a = proj(...route[end - 1], [0, 0, 0]), b = proj(...route[end], [0, 0, 0]);
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    const x = a[0] + dx * (u - end + 1), y = a[1] + dy * (u - end + 1);
+    const shaft = new Path2D();
+    for (let k = 0; k < end; k++) {
+      proj(...route[k], tmp);
+      if (k === 0) shaft.moveTo(tmp[0], tmp[1]); else shaft.lineTo(tmp[0], tmp[1]);
+    }
+    shaft.lineTo(x, y);
+    ctx.save();
+    ctx.strokeStyle = "#10213a"; ctx.lineWidth = 6; ctx.stroke(shaft);
+    ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.stroke(shaft);
+    ctx.translate(x, y); ctx.rotate(Math.atan2(dy, dx));
+    const h = Math.min(15, Math.max(10, R * 0.075));
+    ctx.beginPath(); ctx.moveTo(2, 0); ctx.lineTo(-h, -h * 0.5);
+    ctx.lineTo(-h * 0.7, 0); ctx.lineTo(-h, h * 0.5); ctx.closePath();
+    ctx.fillStyle = color; ctx.strokeStyle = "#10213a"; ctx.lineWidth = 2;
+    ctx.stroke(); ctx.fill(); ctx.restore();
+  };
   const text = (s, x, y) => {
     const w = ctx.measureText(s).width;
     x = Math.min(W - w - 12, Math.max(12, x - w / 2));
@@ -146,9 +184,9 @@
 
   // what the reader is told while it plays; [from p, to p, words]
   const STORY = [
-    [0.00, 0.30, "A few people start eating less meat."],
-    [0.30, 0.53, "Pressure builds, but norms hold."],
-    [0.53, 0.72, "Then the norm tips, from friend to friend."],
+    [0.00, 0.30, "Each dot is a person. Most still eat meat as before."],
+    [0.30, 0.53, "Pressure rises. Habits shift along the lower branch."],
+    [0.53, 0.72, "At the fold, a small push can tip the norm toward eating less meat."],
     [0.72, 1.01, "A new normal. Going back takes a far bigger push."],
   ];
   const wrap = (str, maxW) => {
@@ -161,25 +199,20 @@
     return out;
   };
 
-  // the story's phases
-  const phase = (p) => {
-    const into = ease((p - 0.08) / 0.24);            // map → surface
-    const back = ease((p - 0.8) / 0.16);             // surface → map
-    const m = M0 + (M1 - M0) * clamp01((p - 0.3) / 0.48);
-    return { into, back, view: into * (1 - back), m };
-  };
-
-  // reset: 0 normally; 0 → 1 at the end of the loop, when the map turns back
-  // to how it started, so the next round can begin
   const draw = (p, reset = 0, openingAlpha = 1) => {
-    const ph = phase(p), { into, back, view } = ph;
-    const m = ph.m + (M0 - ph.m) * reset;
+    const into = ease((p - 0.08) / 0.14); // map → surface
+    const back = ease((p - 0.8) / 0.16);  // surface → map; stay there during reset
+    const view = into * (1 - back);
+    const m = M0 + (M1 - M0) * clamp01((p - 0.3) / 0.48) * (1 - reset);
+    // Look into the wide end of the cusp to read its S-shaped profile.
+    // Turn just 24 degrees, then hold still while the reader follows the dot.
+    const yaw = Math.PI - 0.09 - 0.42 * ease((p - 0.22) / 0.10);
     cyw = Math.cos(yaw); syw = Math.sin(yaw);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
     ctx.lineJoin = "round"; ctx.lineCap = "round";
 
-    // the map fades as the people leave it, and comes back with them
+    // the map appears beneath the people as they return to it
     if (view < 0.999) {
       ctx.globalAlpha = 1 - view;
       ctx.fillStyle = "rgba(77,104,144,.13)"; ctx.fill(land);
@@ -218,6 +251,8 @@
         ctx.moveTo(pp[0][0], pp[0][1]); ctx.lineTo(pp[1][0], pp[1][1]); ctx.lineTo(pp[2][0], pp[2][1]); ctx.lineTo(pp[3][0], pp[3][1]);
         ctx.closePath(); ctx.fill(); ctx.stroke();
       }
+      ctx.strokeStyle = "rgba(255,226,170,.85)"; ctx.lineWidth = 2;
+      line3(frontRim); ctx.stroke();
       ctx.strokeStyle = "rgba(255,226,170,.6)"; ctx.lineWidth = 1.2;
       for (const s of [1, -1]) {
         const f = [];
@@ -265,12 +300,39 @@
     // words: what we are looking at, and the axes while the surface shows
     const fs = Math.round(Math.min(24, Math.max(15, R * 0.075)));
     ctx.textBaseline = "middle"; ctx.lineWidth = Math.round(fs / 3); ctx.strokeStyle = "rgba(10,22,38,.9)";
-    if (view > 0.05) {
-      ctx.globalAlpha = view;
+    const axesAlpha = view * ease((p - 0.20) / 0.08) * (1 - reset);
+    if (axesAlpha > 0.01) {
+      ctx.globalAlpha = axesAlpha;
       ctx.font = `500 ${fs}px Archivo, "Helvetica Neue", Arial, sans-serif`;
       axis([-1, -1.12, 1.16], [1, -1.12, 1.16], "pressure", fs);
       axis([-1.16, -1.12, -1], [-1.16, -1.12, 1], "social influence", fs);
       ctx.globalAlpha = 1;
+    }
+    // Trace the highlighted person's slice of the surface, then label the
+    // dot rather than a fixed screen location. Fade before the map returns.
+    const guide = ease((p - 0.32) / 0.04) * ease((0.82 - p) / 0.05);
+    if (guide > 0) {
+      ctx.save();
+      ctx.globalAlpha = guide;
+      ctx.lineWidth = 1.5; ctx.strokeStyle = "rgba(255,226,170,.55)";
+      line3(section); ctx.stroke();
+      const tipping = adoptAt[subject];
+      if (m < tipping) {
+        guideArrow(lowerRoute, 0.18 + 0.82 * ease((m - M0) / (tipping - M0)), "#a5e5ea");
+      } else {
+        guideArrow(jumpRoute, 0.1 + 0.9 * ease((m - tipping) / JUMP), "#ffd078");
+      }
+      ctx.strokeStyle = "#ffe2aa";
+      const x = SX[subject], y = SY[subject];
+      ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.stroke();
+      const label = m < adoptAt[subject] ? "Pressure builds" : m < adoptAt[subject] + JUMP ? "At the fold" : "New habit";
+      ctx.font = `500 ${fs}px Archivo, Arial, sans-serif`;
+      const width = ctx.measureText(label).width;
+      const tx = Math.min(W - width - 12, x + 24), ty = y - 28;
+      ctx.beginPath(); ctx.moveTo(x + 4, y - 5); ctx.lineTo(tx, ty + fs / 2); ctx.stroke();
+      ctx.fillStyle = "#fff1d2"; ctx.strokeStyle = "#0a1626"; ctx.lineWidth = 4;
+      ctx.strokeText(label, tx, ty); ctx.fillText(label, tx, ty);
+      ctx.restore();
     }
     // the story, one fragment at a time
     let frag, alpha;
@@ -331,7 +393,7 @@
 
   // ---------------------------------------------------------------- motion
   // The story plays by itself as a loop; the page scrolls normally.
-  // [seconds, p at the end of the step]; p as in phase() above
+  // [seconds, p at the end of the step]
   const STEPS = [[3, 0.05], [4, 0.3], [11, 0.8], [3.5, 0.97], [3.5, 0.97]];
   const RESET = 1.6;                                   // seconds to turn the map back
   const CYCLE = STEPS.reduce((t, s) => t + s[0], 0) + RESET;
@@ -355,7 +417,6 @@
     const dt = last ? Math.min(0.05, (now - last) / 1000) : 0;
     last = now;
     clock += dt;
-    yaw += dt * 0.12;
     redraw();
     raf = requestAnimationFrame(loop);
   };
