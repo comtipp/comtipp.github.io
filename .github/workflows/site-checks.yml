@@ -37,7 +37,8 @@ jobs:
       - name: No office documents in the published site
         run: |
           found=$(find _site -type f \( -iname '*.doc' -o -iname '*.docx' -o -iname '*.xls' -o -iname '*.xlsx' \
-            -o -iname '*.ppt' -o -iname '*.pptx' -o -iname '*.odt' -o -iname '*.ods' -o -iname '*.odp' \))
+            -o -iname '*.ppt' -o -iname '*.pptx' -o -iname '*.odt' -o -iname '*.ods' -o -iname '*.odp' \
+            -o -iname '*.docm' -o -iname '*.xlsm' -o -iname '*.pptm' \))
           if [ -n "$found" ]; then
             echo "$found" | while read -r f; do
               echo "::error file=${f#_site/}::This document would be published on the website. Remove it from the repository, or add it to 'exclude' in _config.yml if it must stay."

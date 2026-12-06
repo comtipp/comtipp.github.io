@@ -171,7 +171,7 @@
 
   // reset: 0 normally; 0 → 1 at the end of the loop, when the map turns back
   // to how it started, so the next round can begin
-  const draw = (p, reset = 0) => {
+  const draw = (p, reset = 0, openingAlpha = 1) => {
     const ph = phase(p), { into, back, view } = ph;
     const m = ph.m + (M0 - ph.m) * reset;
     cyw = Math.cos(yaw); syw = Math.sin(yaw);
@@ -274,13 +274,13 @@
     }
     // the story, one fragment at a time
     let frag, alpha;
-    if (reset > 0) {                                  // the loop turns over: last line out, first line in
-      frag = reset < 0.5 ? STORY[STORY.length - 1] : STORY[0];
-      alpha = reset < 0.5 ? 1 - reset * 2 : reset * 2 - 1;
+    if (reset > 0) {                                  // fade out the last line; leave the map clear for the next round
+      frag = STORY[STORY.length - 1];
+      alpha = Math.max(0, 1 - reset * 2);
     } else {
       frag = STORY.find(([a, b]) => p >= a && p < b) || STORY[STORY.length - 1];
       const f = (p - frag[0]) / (frag[1] - frag[0]);
-      alpha = frag === STORY[0] ? ease((1 - f) / 0.2) : ease(f / 0.2) * ease((1 - f) / 0.2);
+      alpha = (frag === STORY[0] ? openingAlpha : ease(f / 0.2)) * ease((1 - f) / 0.2);
     }
     if (alpha > 0.01) {
       const big = Math.round(Math.min(36, Math.max(21, R * 0.11)));
@@ -335,38 +335,54 @@
   const STEPS = [[3, 0.05], [4, 0.3], [11, 0.8], [3.5, 0.97], [3.5, 0.97]];
   const RESET = 1.6;                                   // seconds to turn the map back
   const CYCLE = STEPS.reduce((t, s) => t + s[0], 0) + RESET;
-  const at = (clock) => {
-    let t = clock % CYCLE, p = 0.05;
+  const OPENING_DELAY = 0.75, OPENING_FADE = 0.5;         // seconds before and during the first caption fade-in
+  const at = (t) => {
+    let p = 0.05;
     for (const [d, to] of STEPS) {
       if (t < d) return { p: p + (to - p) * ease(t / d), reset: 0 };
       t -= d; p = to;
     }
     return { p, reset: ease(t / RESET) };
   };
-  let clock = 0, last = 0, visible = true, raf = 0;
+  let clock = 0, last = 0, visible = false, paused = false, raf = 0;
+  const redraw = () => {
+    if (still) { draw(fixed !== null ? fixed : 0.55); return; }
+    const t = clock % CYCLE;
+    const s = at(t);
+    draw(s.p, s.reset, ease((t - OPENING_DELAY) / OPENING_FADE));
+  };
   const loop = (now) => {
-    raf = 0;
-    const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60;
+    const dt = last ? Math.min(0.05, (now - last) / 1000) : 0;
     last = now;
     clock += dt;
     yaw += dt * 0.12;
-    const s = at(clock);
-    draw(s.p, s.reset);
-    if (visible) raf = requestAnimationFrame(loop); else last = 0;
+    redraw();
+    raf = requestAnimationFrame(loop);
+  };
+  const updatePlayback = () => {
+    if (visible && !paused) {
+      if (!raf) raf = requestAnimationFrame(loop);
+    } else {
+      cancelAnimationFrame(raf);
+      raf = last = 0;
+    }
   };
 
   layout();
-  if (still) {
-    draw(fixed !== null ? fixed : 0.55);
-  } else {
-    // only animate while the hero is on screen; the clock pauses otherwise
+  redraw();
+  if (!still) {
+    const toggle = stage.querySelector(".animation-toggle");
+    toggle.hidden = false;
+    toggle.addEventListener("click", () => {
+      paused = !paused;
+      toggle.textContent = paused ? "Resume animation" : "Pause animation";
+      updatePlayback();
+    });
     new IntersectionObserver(([e]) => {
       visible = e.isIntersecting;
-      if (visible && !raf) raf = requestAnimationFrame(loop);
+      updatePlayback();
     }).observe(stage);
-    raf = requestAnimationFrame(loop);
   }
-  const redraw = () => { if (still) draw(fixed !== null ? fixed : 0.55); };
   if (document.fonts) document.fonts.ready.then(() => { W = 0; layout(); redraw(); });
   window.addEventListener("resize", () => { if (layout()) redraw(); });
 })();
