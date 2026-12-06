@@ -1,10 +1,10 @@
 // Hero animation: society and the tipping point, flowing into
 // each other. Every dot is one person in a schematic population of the
 // Netherlands (nl-data.js). The hero plays as a loop:
-//   1. opens on the folded side and turns slightly to reveal its depth;
+//   1. opens on the Netherlands map, then lifts the dots onto the folded surface;
 //   2. follows one person along a cross-section as pressure rises;
 //   3. shows the jump from one stable branch to the other;
-//   4. returns everyone to the map, then restores the opening view.
+//   4. returns everyone to the map, then resets the dots for the next round.
 // The people, their ties and the model are schematic, not data.
 (() => {
   const D = window.NL_DATA;
@@ -200,12 +200,13 @@
   };
 
   const draw = (p, reset = 0, openingAlpha = 1) => {
-    const back = ease((p - 0.8) / 0.16) * (1 - reset); // surface → map → surface
-    const view = 1 - back;
+    const into = ease((p - 0.08) / 0.14); // map → surface
+    const back = ease((p - 0.8) / 0.16);  // surface → map; stay there during reset
+    const view = into * (1 - back);
     const m = M0 + (M1 - M0) * clamp01((p - 0.3) / 0.48) * (1 - reset);
     // Look into the wide end of the cusp to read its S-shaped profile.
     // Turn just 24 degrees, then hold still while the reader follows the dot.
-    const yaw = Math.PI - 0.09 - 0.42 * ease((p - 0.07) / 0.21) * (1 - reset);
+    const yaw = Math.PI - 0.09 - 0.42 * ease((p - 0.22) / 0.10);
     cyw = Math.cos(yaw); syw = Math.sin(yaw);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
@@ -266,7 +267,7 @@
     for (let i = 0; i < n; i++) {
       const mx = OX + px[i] * S, my = OY + py[i] * S;
       const lag = (px[i] - bx0) / (bx1 - bx0) * 0.35;
-      const w = 1 - clamp01((back - lag) / (1 - 0.35));
+      const w = clamp01((into - lag) / (1 - 0.35)) * (1 - clamp01((back - lag) / (1 - 0.35)));
       const e = ease(w);
       if (e <= 0) { SX[i] = mx; SY[i] = my; SZ[i] = 0; continue; }
       onSurface(i, m, q3);
@@ -309,7 +310,7 @@
     }
     // Trace the highlighted person's slice of the surface, then label the
     // dot rather than a fixed screen location. Fade before the map returns.
-    const guide = ease((p - 0.26) / 0.06) * ease((0.82 - p) / 0.05);
+    const guide = ease((p - 0.32) / 0.04) * ease((0.82 - p) / 0.05);
     if (guide > 0) {
       ctx.save();
       ctx.globalAlpha = guide;
@@ -335,7 +336,7 @@
     }
     // the story, one fragment at a time
     let frag, alpha;
-    if (reset > 0) {                                  // fade out the last line; leave the cusp clear for the next round
+    if (reset > 0) {                                  // fade out the last line; leave the map clear for the next round
       frag = STORY[STORY.length - 1];
       alpha = Math.max(0, 1 - reset * 2);
     } else {
