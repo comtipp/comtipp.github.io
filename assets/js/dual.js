@@ -344,31 +344,45 @@
     }
     return { p, reset: ease(t / RESET) };
   };
-  let clock = 0, last = 0, visible = true, raf = 0;
-  const loop = (now) => {
-    raf = 0;
-    const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60;
-    last = now;
-    clock += dt;
-    yaw += dt * 0.12;
+  let clock = 0, last = 0, visible = false, paused = false, raf = 0;
+  const redraw = () => {
+    if (still) { draw(fixed !== null ? fixed : 0.55); return; }
     const t = clock % CYCLE;
     const s = at(t);
     draw(s.p, s.reset, ease((t - OPENING_DELAY) / OPENING_FADE));
-    if (visible) raf = requestAnimationFrame(loop); else last = 0;
+  };
+  const loop = (now) => {
+    const dt = last ? Math.min(0.05, (now - last) / 1000) : 0;
+    last = now;
+    clock += dt;
+    yaw += dt * 0.12;
+    redraw();
+    raf = requestAnimationFrame(loop);
+  };
+  const updatePlayback = () => {
+    if (visible && !paused) {
+      if (!raf) raf = requestAnimationFrame(loop);
+    } else {
+      cancelAnimationFrame(raf);
+      raf = last = 0;
+    }
   };
 
   layout();
-  if (still) {
-    draw(fixed !== null ? fixed : 0.55);
-  } else {
-    // only animate while the hero is on screen; the clock pauses otherwise
+  redraw();
+  if (!still) {
+    const toggle = stage.querySelector(".animation-toggle");
+    toggle.hidden = false;
+    toggle.addEventListener("click", () => {
+      paused = !paused;
+      toggle.textContent = paused ? "Resume animation" : "Pause animation";
+      updatePlayback();
+    });
     new IntersectionObserver(([e]) => {
       visible = e.isIntersecting;
-      if (visible && !raf) raf = requestAnimationFrame(loop);
+      updatePlayback();
     }).observe(stage);
-    raf = requestAnimationFrame(loop);
   }
-  const redraw = () => { if (still) draw(fixed !== null ? fixed : 0.55); };
   if (document.fonts) document.fonts.ready.then(() => { W = 0; layout(); redraw(); });
   window.addEventListener("resize", () => { if (layout()) redraw(); });
 })();

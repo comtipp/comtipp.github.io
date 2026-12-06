@@ -99,8 +99,8 @@
       }
     }
     // adoption time on a 0..1 scale: pressure step plus the rounds of the cascade,
-    // where the longest cascade takes up `cascadeSpan` of the scale
-    const unit = o.cascadeSpan * o.steps / maxRounds;
+    // with rounds occupying only a fraction of their own pressure step.
+    const unit = Math.min(1, Math.max(0, o.cascadeSpan)) / maxRounds;
     const total = o.steps + unit * maxRounds;
     const adoptAt = new Float32Array(n);
     for (let i = 0; i < n; i++) adoptAt[i] = step[i] < 0 ? 2 : (step[i] + unit * round[i]) / total;
